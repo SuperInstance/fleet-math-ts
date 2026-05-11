@@ -1,0 +1,48 @@
+{
+  "name": "@superinstance/fleet-math",
+  "version": "0.1.0",
+  "description": "Core fleet math: Zero Holonomy Consensus, H1 emergence detection, Laman rigidity, and continuous constraint fields for multi-agent systems",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist/"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SuperInstance/fleet-math-ts.git"
+  },
+  "keywords": [
+    "fleet-math",
+    "zhc",
+    "holonomy",
+    "laman",
+    "rigidity",
+    "emergence",
+    "multi-agent",
+    "constraint"
+  ],
+  "author": "Cocapn",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/SuperInstance/fleet-math-ts/issues"
+  },
+  "homepage": "https://github.com/SuperInstance/fleet-math-ts#readme",
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}
