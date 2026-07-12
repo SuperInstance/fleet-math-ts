@@ -148,6 +148,82 @@ describe('Laman — Rigidity', () => {
     expect(isMinimallyRigid(g)).toBe(false);
     expect(rigidMargin(g)).toBe(3);
   });
+
+  it('two K4s sharing a vertex (HINGE) should NOT be rigid', () => {
+    // Two rigid K4 subgraphs joined at a single shared vertex have an
+    // extra rotational DOF around the hinge, so the union is flexible
+    // despite having more than 2n-3 edges.
+    // n = 7, m = 12, 2n - 3 = 11. Rigid by edge count, flexible by geometry.
+    const g = new ConstraintGraph();
+    const k4 = (vs: string[]) => {
+      for (let i = 0; i < vs.length; i++)
+        for (let j = i + 1; j < vs.length; j++) g.addEdge(vs[i], vs[j]);
+    };
+    k4(['a', 'b', 'c', 'd']);
+    k4(['d', 'e', 'f', 'g']); // share 'd'
+    expect(g.getNodes().length).toBe(7);
+    expect(g.getEdgeList().length).toBe(12);
+    expect(isRigid(g)).toBe(false);
+    expect(isMinimallyRigid(g)).toBe(false);
+    expect(rigidMargin(g)).toBe(1); // 12 - 11
+  });
+
+  it('K_{3,3} (Laman) should be minimally rigid', () => {
+    // K_{3,3}: 6 nodes, 9 edges = 2*6 - 3. It is the smallest non-trivial
+    // bipartite Laman graph and a canonical edge case for the pebble game.
+    const g = new ConstraintGraph();
+    for (const a of ['a1', 'a2', 'a3'])
+      for (const b of ['b1', 'b2', 'b3']) g.addEdge(a, b);
+    expect(g.getEdgeList().length).toBe(9);
+    expect(isRigid(g)).toBe(true);
+    expect(isMinimallyRigid(g)).toBe(true);
+    expect(rigidMargin(g)).toBe(0);
+  });
+
+  it('K4 should be rigid but not minimally rigid (over-braced by 1)', () => {
+    // K4 has 6 edges; 2*4 - 3 = 5. The 6th edge must be rejected by the
+    // pebble game to keep the cover (2, 3)-sparse. This is the smallest
+    // graph that exercises the sparsity-rejection path.
+    const g = new ConstraintGraph();
+    g.addEdge('a', 'b');
+    g.addEdge('a', 'c');
+    g.addEdge('a', 'd');
+    g.addEdge('b', 'c');
+    g.addEdge('b', 'd');
+    g.addEdge('c', 'd');
+    expect(isRigid(g)).toBe(true);
+    expect(isMinimallyRigid(g)).toBe(false);
+    expect(rigidMargin(g)).toBe(1);
+  });
+
+  it('banana: three triangles sharing one vertex should NOT be rigid', () => {
+    // Three triangles pinned at a single vertex 'c'. Each triangle is
+    // rigid internally, but they can rotate independently around c, so
+    // the union is flexible. n = 7, m = 9, target = 11. Falls below
+    // the edge-count floor — but we want a test that exercises the
+    // edge-count short-circuit returning false.
+    const g = new ConstraintGraph();
+    g.addEdge('c', 'a1'); g.addEdge('c', 'b1'); g.addEdge('a1', 'b1');
+    g.addEdge('c', 'a2'); g.addEdge('c', 'b2'); g.addEdge('a2', 'b2');
+    g.addEdge('c', 'a3'); g.addEdge('c', 'b3'); g.addEdge('a3', 'b3');
+    expect(isRigid(g)).toBe(false);
+  });
+
+  it('three K4s chained by single shared vertices (two hinges) should NOT be rigid', () => {
+    // 3 K4s sharing vertices d and g only. 10 vertices, 18 edges,
+    // 2n-3 = 17. Plenty of edges, but the two hinge joints make it flexible.
+    const g = new ConstraintGraph();
+    const k4 = (vs: string[]) => {
+      for (let i = 0; i < vs.length; i++)
+        for (let j = i + 1; j < vs.length; j++) g.addEdge(vs[i], vs[j]);
+    };
+    k4(['a', 'b', 'c', 'd']);
+    k4(['d', 'e', 'f', 'g']);
+    k4(['g', 'h', 'i', 'j']);
+    expect(g.getNodes().length).toBe(10);
+    expect(g.getEdgeList().length).toBe(18);
+    expect(isRigid(g)).toBe(false);
+  });
 });
 
 describe('Field — Continuous constraint field', () => {
