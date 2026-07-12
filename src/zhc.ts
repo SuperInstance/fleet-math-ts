@@ -19,8 +19,29 @@ export class ConstraintGraph {
    * Add a weighted undirected edge between nodes u and v.
    * Weight defaults to 1.0 (tight coupling).
    * Duplicate edges overwrite the previous weight.
+   *
+   * Weight must be a finite, strictly positive number. Holonomy is
+   * computed as a sum of Math.log(weight) around each fundamental
+   * cycle, so non-positive or non-finite weights silently produce
+   * NaN holonomy (which then incorrectly passes the |h| < tolerance
+   * check). Rejecting them at construction time turns that silent
+   * false-positive into a loud error.
+   *
+   * Self-loops (u === v) are also rejected: the constraint graph is
+   * modeled as a simple undirected graph and a self-loop breaks the
+   * edge-uniqueness and cycle-finding invariants downstream.
    */
   addEdge(u: string, v: string, weight: number = 1.0): void {
+    if (u === v) {
+      throw new Error(
+        `ConstraintGraph.addEdge: self-loops are not allowed (u === v === ${JSON.stringify(u)})`
+      );
+    }
+    if (!Number.isFinite(weight) || weight <= 0) {
+      throw new Error(
+        `ConstraintGraph.addEdge: weight must be a finite, positive number; got ${weight} for edge ${JSON.stringify(u)} ↔ ${JSON.stringify(v)}`
+      );
+    }
     if (!this.edges.has(u)) this.edges.set(u, new Map());
     if (!this.edges.has(v)) this.edges.set(v, new Map());
     this.edges.get(u)!.set(v, weight);
@@ -160,17 +181,22 @@ export class ConstraintGraph {
    *   holonomy = sum over edges of sign * log(weight)
    *
    * A consistent graph yields holonomy = 0 for every cycle.
+   *
+   * If the cycle references an edge that has been removed (or otherwise
+   * has no weight), this returns NaN rather than silently treating the
+   * edge as weight 1; callers can detect that with Number.isNaN.
    */
   holonomy(cycle: [string, string][]): number {
     let h = 0;
+    let sawMissing = false;
     for (const [u, v] of cycle) {
       const neighbors = this.edges.get(u);
-      if (!neighbors) continue;
+      if (!neighbors) { sawMissing = true; continue; }
       const w = neighbors.get(v);
-      if (w === undefined) continue;
+      if (w === undefined) { sawMissing = true; continue; }
       h += Math.log(w);
     }
-    return h;
+    return sawMissing ? NaN : h;
   }
 
   /**
@@ -179,6 +205,11 @@ export class ConstraintGraph {
    * Returns:
    * - consensus: true if all fundamental cycles have |holonomy| < tolerance
    * - violations: list of cycles that violate the tolerance
+   *
+   * A cycle whose holonomy is NaN (e.g. it references a missing edge) is
+   * always treated as a violation, since `|NaN| < tolerance` is false
+   * but JavaScript treats `Math.abs(NaN) > tolerance` as false too —
+   * the explicit Number.isNaN check makes the violation explicit.
    */
   checkConsensus(tolerance: number = 1e-6): ConsensusResult {
     const cycles = this.fundamentalCycles();
@@ -186,7 +217,7 @@ export class ConstraintGraph {
 
     for (const cycle of cycles) {
       const h = this.holonomy(cycle);
-      if (Math.abs(h) > tolerance) {
+      if (Number.isNaN(h) || Math.abs(h) > tolerance) {
         violations.push({ cycle, holonomy: h });
       }
     }

@@ -48,6 +48,46 @@ describe('ZHC — ConstraintGraph', () => {
     expect(result.consensus).toBe(false);
     expect(result.violations.length).toBe(1);
   });
+
+  it('should achieve consensus when weights multiply to 1 (non-trivial)', () => {
+    // 2 * 0.5 * 1 = 1 → log(1) = 0. This is the non-trivial consistency
+    // case: weights other than 1 can still be consistent when their
+    // product around every cycle equals 1.
+    const g = new ConstraintGraph();
+    g.addEdge('a', 'b', 2.0);
+    g.addEdge('b', 'c', 0.5);
+    g.addEdge('a', 'c', 1.0);
+    const result = g.checkConsensus();
+    expect(result.consensus).toBe(true);
+    expect(result.violations.length).toBe(0);
+  });
+
+  it('should reject non-positive edge weights at construction', () => {
+    const cases: Array<[string, number]> = [
+      ['zero', 0],
+      ['negative', -1.5],
+      ['NaN', NaN],
+      ['Infinity', Infinity],
+      ['-Infinity', -Infinity],
+    ];
+    for (const [label, w] of cases) {
+      const g = new ConstraintGraph();
+      expect(() => g.addEdge('a', 'b', w), `${label} should throw`).toThrow();
+    }
+  });
+
+  it('should reject self-loops at construction', () => {
+    const g = new ConstraintGraph();
+    expect(() => g.addEdge('a', 'a', 1.0)).toThrow();
+  });
+
+  it('should handle empty and singleton graphs (no cycles -> trivially consistent)', () => {
+    expect(new ConstraintGraph().checkConsensus().consensus).toBe(true);
+    const g = new ConstraintGraph();
+    g.addEdge('a', 'b', 1.0);
+    expect(g.checkConsensus().consensus).toBe(true);
+    expect(g.fundamentalCycles().length).toBe(0);
+  });
 });
 
 describe('H1 — Emergence detection', () => {
