@@ -288,4 +288,60 @@ describe('Field — Continuous constraint field', () => {
     // The gap furthest from both embeddings should have high score
     expect(gaps[0].score).toBeGreaterThan(0);
   });
+
+  it('should return empty gap list for an empty field', () => {
+    // Previously this returned (granularity+1)² entries with NaN x/y/score
+    // because the bounding box was undefined. Empty input → empty output.
+    const f = new Field();
+    const gaps = f.gaps(5);
+    expect(gaps).toEqual([]);
+  });
+
+  it('should produce (granularity+1)² sample points and sort biggest-gap first', () => {
+    const f = new Field();
+    f.embed('a', 0, 0, 1.0);
+    f.embed('b', 10, 10, 1.0);
+    const N = 5;
+    const gaps = f.gaps(N);
+    expect(gaps.length).toBe((N + 1) * (N + 1));
+    // Sorted descending by score (biggest gap first). Check the ordering
+    // invariant directly so a regression to "lowest first" fails loudly.
+    for (let i = 1; i < gaps.length; i++) {
+      expect(gaps[i - 1].score).toBeGreaterThanOrEqual(gaps[i].score);
+    }
+    // The grid sample closest to an embedding (0,0) should be among the
+    // smallest-scoring gaps (i.e. at the end of the sorted list), since
+    // constraint coverage there is highest.
+    const closest = gaps.reduce((best, g) =>
+      Math.hypot(g.x - 0, g.y - 0) < Math.hypot(best.x - 0, best.y - 0) ? g : best
+    );
+    expect(closest.score).toBeLessThan(0.2);
+  });
+
+  it('should reject invalid embed inputs', () => {
+    const f = new Field();
+    expect(() => f.embed('a', 0, 0, 0)).toThrow();
+    expect(() => f.embed('a', 0, 0, -1)).toThrow();
+    expect(() => f.embed('a', 0, 0, NaN)).toThrow();
+    expect(() => f.embed('a', 0, 0, Infinity)).toThrow();
+    expect(() => f.embed('a', NaN, 0, 1)).toThrow();
+    expect(() => f.embed('a', 0, Infinity, 1)).toThrow();
+  });
+
+  it('should reject non-positive-integer granularity', () => {
+    const f = new Field();
+    f.embed('a', 0, 0, 1.0);
+    expect(() => f.gaps(0)).toThrow();
+    expect(() => f.gaps(-1)).toThrow();
+    expect(() => f.gaps(2.5)).toThrow();
+  });
+
+  it('read() at the embedding point equals the weight; far away is approx 0', () => {
+    const f = new Field();
+    f.embed('a', 1, 2, 3.0);
+    // At the embedding: distSq = 0, exp(0) = 1, value = weight = 3.
+    expect(f.read(1, 2)).toBeCloseTo(3.0, 6);
+    // Very far away: contribution is essentially 0.
+    expect(f.read(1000, 1000)).toBeCloseTo(0, 6);
+  });
 });
