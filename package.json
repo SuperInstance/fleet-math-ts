@@ -17,9 +17,11 @@
   ],
   "scripts": {
     "build": "tsc",
+    "typecheck": "tsc --noEmit -p tsconfig.check.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build"
+    "verify": "npm run typecheck && npm run build && npm run test",
+    "prepublishOnly": "npm run verify"
   },
   "repository": {
     "type": "git",
