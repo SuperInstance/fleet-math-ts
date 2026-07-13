@@ -25,13 +25,24 @@ import { ConstraintGraph } from './zhc';
  * Run the (2,3)-pebble game to check if the graph contains a spanning
  * minimally rigid subgraph (i.e., is generically rigid in 2D).
  *
- * Each vertex starts with 2 pebbles. For each edge, we try to collect
- * 2 pebbles on one endpoint via DFS (following edges in the *opposite*
- * direction of their orientation). If found, we orient the edge outward
- * from that endpoint, consuming 1 pebble from it.
+ * Standard (k, l)-pebble game with k=2, l=3 (Lee & Streinu, 2008):
+ * - Each vertex starts with k=2 pebbles.
+ * - For each edge (u, v), gather pebbles until at least l+1 = 4 are
+ *   visible on {u, v} combined (i.e., at the endpoints or reachable
+ *   from them by reversing directed cover edges, never routing
+ *   through the opposite endpoint).
+ * - If gathering succeeds, orient the new cover edge from whichever
+ *   endpoint still has a free pebble and consume that pebble.
+ * - If gathering fails, the edge is rejected (it would violate
+ *   (2, 3)-sparsity).
  *
- * Net effect per covered edge: 1 pebble consumed from the system.
- * To cover 2n-3 edges, we need 2n-3 pebbles out of the initial 2n.
+ * A graph is generically rigid in 2D iff the pebble game covers at
+ * least 2n - 3 edges (the size of a Laman spanning subgraph).
+ *
+ * The "l+1 visible" rule is what maintains the (2, 3)-sparsity
+ * invariant on the directed cover: it correctly rejects edges whose
+ * addition would over-brace any subgraph (e.g., the 6th edge of K4,
+ * or edges that connect two rigid subgraphs at a hinge vertex).
  */
 function pebbleGameRigid(graph: ConstraintGraph): boolean {
   const nodes = graph.getNodes();
@@ -46,49 +57,66 @@ function pebbleGameRigid(graph: ConstraintGraph): boolean {
   const idx = new Map<string, number>();
   nodes.forEach((id, i) => idx.set(id, i));
 
-  // Each vertex has 2 pebbles
-  const pebbles: number[] = new Array(n).fill(2);
+  // Each vertex has k = 2 pebbles
+  const k = 2;
+  const pebbles: number[] = new Array(n).fill(k);
 
   // Directed edges: outEdges[i] = list of vertices i points to
   const outEdges: number[][] = Array.from({ length: n }, () => []);
 
-  // DFS to find 1 free pebble reachable from `start` via reverse edges.
-  // Returns the vertex where a free pebble was found, or -1.
-  // Reverses edges along the found path.
-  function findPebble(start: number): number {
+  // Acceptance threshold: l + 1 visible pebbles on {u, v} combined.
+  const acceptThreshold = 2 * k; // == l + 1 for l = 2k - 1
+
+  /**
+   * Search for one free pebble reachable from `start` via directed
+   * cover edges, without routing through the `avoid` vertex (the
+   * other endpoint of the candidate edge). The starting vertex's own
+   * pebbles do not count — they are already accounted for by the
+   * caller, so a "successful" search must move a pebble from elsewhere.
+   *
+   * On success, reverses every edge on the found path so that one
+   * pebble migrates to `start` and returns true.
+   */
+  function findPebble(start: number, avoid: number): boolean {
     const visited = new Array<boolean>(n).fill(false);
-    const stack: number[] = [start];
-    const parent = new Map<number, number>();
     visited[start] = true;
-    parent.set(start, -1);
+    if (avoid >= 0) visited[avoid] = true;
+    const parent = new Array<number>(n).fill(-1);
+    const stack: number[] = [];
+
+    for (const nb of outEdges[start]) {
+      if (!visited[nb]) {
+        visited[nb] = true;
+        parent[nb] = start;
+        stack.push(nb);
+      }
+    }
 
     while (stack.length > 0) {
       const cur = stack.pop()!;
       if (pebbles[cur] > 0) {
-        // Found a free pebble. Move it to `start` by
-        // reversing edges along the path cur → ... → start
+        // Reverse the path cur → ... → start so the pebble at cur
+        // migrates to start.
         let node = cur;
         while (node !== start) {
-          const par = parent.get(node)!;
-          // Reverse the edge: remove par→node, add node→par
+          const par = parent[node];
           outEdges[par] = outEdges[par].filter(e => e !== node);
           outEdges[node].push(par);
           node = par;
         }
-        pebbles[cur]--;   // pebble leaves where it was
-        pebbles[start]++;  // pebble arrives at start
-        return cur;
+        pebbles[cur]--;
+        pebbles[start]++;
+        return true;
       }
-      // No free pebble here — traverse outgoing edges in reverse
       for (const nb of outEdges[cur]) {
         if (!visited[nb]) {
           visited[nb] = true;
-          parent.set(nb, cur);
+          parent[nb] = cur;
           stack.push(nb);
         }
       }
     }
-    return -1; // no free pebble reachable
+    return false;
   }
 
   let covered = 0;
@@ -97,49 +125,26 @@ function pebbleGameRigid(graph: ConstraintGraph): boolean {
     const ui = idx.get(u)!;
     const vi = idx.get(v)!;
 
-    // Try to collect 2 pebbles at u
-    let success = true;
-    for (let p = 0; p < 2; p++) {
-      const found = findPebble(ui);
-      if (found === -1) {
-        success = false;
-        break;
+    // Gather pebbles until at least acceptThreshold are visible on
+    // {ui, vi} combined, or no more can be gathered.
+    while (pebbles[ui] + pebbles[vi] < acceptThreshold) {
+      if (pebbles[ui] < k && findPebble(ui, vi)) continue;
+      if (pebbles[vi] < k && findPebble(vi, ui)) continue;
+      break;
+    }
+
+    if (pebbles[ui] + pebbles[vi] >= acceptThreshold) {
+      // Cover the edge. Consume one pebble from whichever side has one.
+      if (pebbles[ui] > 0) {
+        outEdges[ui].push(vi);
+        pebbles[ui]--;
+      } else {
+        outEdges[vi].push(ui);
+        pebbles[vi]--;
       }
-    }
-
-    if (success) {
-      // Orient edge ui→vi and consume 1 pebble at ui
-      outEdges[ui].push(vi);
-      pebbles[ui]--;
-      covered++;
-      continue;
-    }
-
-    // Return pebbles if we collected some but not enough
-    // This is tricky — we need to undo the pebble moves.
-    // For simplicity, if we failed to collect 2 at u, try v.
-    // (Edge case where 1 was collected at u — we don't undo,
-    //  but the pebble game literature says this is OK because
-    //  the pebbles are still "in the system" and can be found
-    //  from v's DFS.)
-
-    // Try to collect 2 pebbles at v
-    success = true;
-    for (let p = 0; p < 2; p++) {
-      const found = findPebble(vi);
-      if (found === -1) {
-        success = false;
-        break;
-      }
-    }
-
-    if (success) {
-      outEdges[vi].push(ui);
-      pebbles[vi]--;
       covered++;
     }
-    // If neither works, this edge can't be covered.
-    // But the graph may already have enough covered edges.
+    // else: edge rejected; not enough pebbles visible.
   }
 
   return covered >= target;
@@ -169,11 +174,12 @@ function isSparse(graph: ConstraintGraph, subset: string[]): boolean {
 }
 
 /**
- * Generate all subsets of the given array (up to 12 nodes exhaustive).
+ * Generate all non-empty subsets of the given node list. Exponential
+ * cost; guarded by a caller-side size check.
  */
 function generateSubsets(nodes: string[]): string[][] {
   const subsets: string[][] = [];
-  const maxExhaustive = Math.min(nodes.length, 12);
+  const maxExhaustive = Math.min(nodes.length, 16);
 
   for (let mask = 1; mask < (1 << maxExhaustive); mask++) {
     const subset: string[] = [];
@@ -191,9 +197,20 @@ function generateSubsets(nodes: string[]): string[][] {
 /**
  * Check condition 2 of Laman's theorem for minimal rigidity.
  * Every subgraph with k ≥ 2 vertices has ≤ 2k - 3 edges.
+ *
+ * Limited to small graphs (n ≤ 16) by exponential enumeration.
+ * For larger graphs use {@link isMinimallyRigid}, which derives
+ * sparsity from the pebble game and the edge count.
  */
 function allSubgraphsSparse(graph: ConstraintGraph): boolean {
   const nodes = graph.getNodes();
+  if (nodes.length > 16) {
+    throw new Error(
+      `allSubgraphsSparse is exponential; called on n=${nodes.length} vertices. ` +
+      'Use isMinimallyRigid (pebble-game based) for graphs this large.'
+    );
+  }
+
   const subsets = generateSubsets(nodes);
 
   for (const subset of subsets) {
@@ -229,8 +246,16 @@ export function isRigid(graph: ConstraintGraph): boolean {
 /**
  * Check if the constraint graph is *minimally* rigid.
  *
- * Minimally rigid: |E| = 2|V| - 3 and every subgraph is Laman-sparse.
- * Removing any edge loses rigidity.
+ * A graph is minimally rigid (Laman) iff:
+ *   (a) it is rigid, and
+ *   (b) |E| = 2|V| - 3.
+ *
+ * This follows from Laman's theorem: a rigid graph has a Laman spanning
+ * subgraph H with 2|V| - 3 edges; if |E(G)| = 2|V| - 3 then H = G, so
+ * G itself is Laman (and therefore (2, 3)-sparse). This formulation is
+ * valid for any n; the brute-force subgraph enumeration in
+ * {@link allSubgraphsSparse} is only used by direct callers that need
+ * the explicit sparsity witness and is limited to small graphs.
  */
 export function isMinimallyRigid(graph: ConstraintGraph): boolean {
   const n = graph.getNodes().length;
@@ -239,7 +264,7 @@ export function isMinimallyRigid(graph: ConstraintGraph): boolean {
   if (n < 2) return true;
   if (m !== 2 * n - 3) return false;
 
-  return allSubgraphsSparse(graph);
+  return isRigid(graph);
 }
 
 /**

@@ -26,8 +26,23 @@ export class Field {
   /**
    * Embed a constraint node at position (x, y) with given weight.
    * Weight scales the influence radius. Higher weight = wider influence.
+   *
+   * Weight must be a finite, strictly positive number. A non-positive
+   * or non-finite weight makes the Gaussian denominator non-positive
+   * or non-finite, which silently corrupts the field (negative values,
+   * NaN, Infinity). Reject early so callers see the bad input directly.
    */
   embed(id: string, x: number, y: number, weight: number = 1.0): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error(
+        `Field.embed: coordinates must be finite; got (${x}, ${y}) for id ${JSON.stringify(id)}`
+      );
+    }
+    if (!Number.isFinite(weight) || weight <= 0) {
+      throw new Error(
+        `Field.embed: weight must be a finite, positive number; got ${weight} for id ${JSON.stringify(id)}`
+      );
+    }
     this.embeddings.set(id, { x, y, weight });
   }
 
@@ -56,12 +71,25 @@ export class Field {
 
   /**
    * Find gaps (regions of low constraint coverage) by sampling the field
-   * on a regular grid.
+   * on a regular (granularity+1) × (granularity+1) grid that spans the
+   * embeddings' bounding box, padded by 20% on each axis.
    *
-   * @param granularity Number of divisions per axis. Higher = finer scan.
-   * @returns Array of gap positions sorted by score (lowest first).
+   * @param granularity Number of subdivisions per axis. The grid has
+   *                   (granularity + 1)² sample points — i.e.
+   *                   granularity = 20 yields a 21 × 21 grid (441 pts).
+   * @returns Array of gap positions sorted by gap score descending
+   *          (biggest gaps first; gaps[0] is the largest). Returns an
+   *          empty array if no embeddings have been added, since the
+   *          bounding box is undefined in that case.
    */
   gaps(granularity: number = 10): Gap[] {
+    if (this.embeddings.size === 0) return [];
+    if (!Number.isInteger(granularity) || granularity < 1) {
+      throw new Error(
+        `Field.gaps: granularity must be a positive integer; got ${granularity}`
+      );
+    }
+
     // Determine bounds
     let minX = Infinity, maxX = -Infinity;
     let minY = Infinity, maxY = -Infinity;
